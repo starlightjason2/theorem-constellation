@@ -34,7 +34,7 @@ export class GraphView extends ItemView {
     this.root.render(
       createElement(GraphPanel, {
         app: this.app,
-        getMaxDepth: () => this.plugin.settings.maxDepth,
+        getSettings: () => this.plugin.settings,
       }),
     );
   }

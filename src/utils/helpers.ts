@@ -1,6 +1,5 @@
 import { MARKDOWN_EXT } from '../constants';
-import { VaultIndex } from '../models/vaultIndex';
-import { PathNode, WikiLink } from './types';
+import type { CalloutNode } from '../models/calloutNode';
 
 export const basenameNoExt = (path: string): string => {
   const slash = path.lastIndexOf('/');
@@ -19,25 +18,8 @@ export const commonPrefixLen = (a: string, b: string): number => {
   return i;
 };
 
-export const nodeName = (index: VaultIndex, abs: string, anchor: string | null): string => {
-  if (anchor) {
-    const ctx = index.resolveAnchor(abs, anchor);
-    if (ctx?.name) return ctx.name;
-  }
-  const file = index.byPath.get(abs);
-  return file ? file.basename : '?';
-};
-
-export const linkName = (index: VaultIndex, link: WikiLink, fromAbs: string): string => {
-  if (link.display) return link.display;
-  const abs = index.resolveFile(link.file, fromAbs);
-  if (abs) return nodeName(index, abs, link.anchor);
-  return link.file || (link.anchor ? `#^${link.anchor}` : '?');
-};
-
-export const chainNames = (index: VaultIndex, path: PathNode[]): string => {
-  return path.map((p) => nodeName(index, p.abs, p.anchor)).join(' -> ');
-};
+export const chainNames = (path: CalloutNode[]): string =>
+  path.map((n) => n.name).join(' -> ');
 
 /**
  * Strips a wikilink down to its readable display text:
@@ -58,4 +40,3 @@ export const unlink = (raw: string): string => {
   }
   return inner.trim() || raw;
 };
-

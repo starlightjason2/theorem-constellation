@@ -36,6 +36,18 @@ npm install
 npm run build
 ```
 
+Optional: sync directly into a vault plugin folder:
+
+```bash
+npm run sync-local -- /absolute/path/to/your/vault
+```
+
+You can also use an env var:
+
+```bash
+OBSIDIAN_VAULT=/absolute/path/to/your/vault npm run sync-local
+```
+
 3. Copy build artifacts into your vault plugin folder:
 
 - Source: this project root
@@ -58,6 +70,12 @@ Use watch mode while editing:
 
 ```bash
 npm run dev
+```
+
+In another terminal, re-sync after a rebuild:
+
+```bash
+npm run sync-local -- /absolute/path/to/your/vault
 ```
 
 Then reload the plugin in Obsidian (or restart Obsidian) to pick up changes.

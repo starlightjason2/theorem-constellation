@@ -30,7 +30,8 @@ export class FsVaultAdapter implements VaultIO {
   }
 
   private async walk(dir: string, out: string[]): Promise<void> {
-    for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const entries = await readdir(dir, { withFileTypes: true });
+    for (const entry of entries) {
       const full = join(dir, entry.name);
       const rel = relative(this.root, full).split(/[\\/]/g).join('/');
       if (SKIP_DIR_RE.test('/' + rel + '/')) continue;

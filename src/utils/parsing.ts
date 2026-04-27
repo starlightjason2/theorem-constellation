@@ -1,4 +1,4 @@
-import { CalloutContext, WikiLink } from './types';
+import type { ParsedLink, Proof } from './types';
 import { PROOF_END_RE, PROOF_START_RE } from '../constants';
 
 // ---------------------------------------------------------------------------
@@ -8,8 +8,8 @@ import { PROOF_END_RE, PROOF_START_RE } from '../constants';
 const WIKILINK_RE = /\[\[([^\[\]]+?)\]\]/g;
 
 /** Extracts wikilinks from a markdown chunk. */
-export const parseLinks = (text: string, baseLine = 0): WikiLink[] => {
-  const out: WikiLink[] = [];
+export const parseLinks = (text: string, baseLine = 0): ParsedLink[] => {
+  const out: ParsedLink[] = [];
   for (const m of text.matchAll(WIKILINK_RE)) {
     const start = m.index ?? 0;
     if (start > 0 && text[start - 1] === '!') continue;
@@ -47,8 +47,7 @@ const CALLOUT_LINE_RE = /^\s*>/;
 const ANCHOR_LINE_RE = /^\^([\w-]+)\s*$/;
 const ANCHOR_ANY_RE = /^\s*(?:>\s*)?\^([\w-]+)\s*$/;
 
-/** This plugin only tracks anchor-targeted wikilinks. */
-const isAnchored = (l: WikiLink): boolean => l.anchor !== null;
+const isAnchored = (l: ParsedLink): boolean => l.anchor !== null;
 
 interface PendingProof {
   anchor: string;
@@ -58,16 +57,28 @@ interface PendingProof {
 const countMathToggles = (line: string): number => {
   let n = 0;
   for (let i = 0; i < line.length - 1; i++) {
-    if (line[i] === '$' && line[i + 1] === '$') {
-      n++;
-      i++;
-    }
+    if (line[i] === '$' && line[i + 1] === '$') { n++; i++; }
   }
   return n;
 };
 
+/** A parsed callout extracted from a single markdown file. */
+export interface ParsedCallout {
+  type: string;
+  name: string;
+  startLine: number;
+  endLine: number;
+  anchor: string | null;
+  /** Full text: body + proof appended (used by the fixer for splice-based replacement). */
+  text: string;
+  bodyLinks: ParsedLink[];
+  proofLinks: ParsedLink[];
+  allLinks: ParsedLink[];
+  proof?: Proof;
+}
+
 export interface ParseResult {
-  contexts: CalloutContext[];
+  contexts: ParsedCallout[];
   allAnchors: Set<string>;
 }
 
@@ -78,10 +89,10 @@ export interface ParseResult {
  */
 export const parseCallouts = (text: string): ParseResult => {
   const lines = text.split('\n');
-  const contexts: CalloutContext[] = [];
+  const contexts: ParsedCallout[] = [];
   const proofs: PendingProof[] = [];
   const allAnchors = new Set<string>();
-  let active: CalloutContext | null = null;
+  let active: ParsedCallout | null = null;
   let mathOpen = false;
   let proofOpen: PendingProof | null = null;
 
@@ -97,8 +108,8 @@ export const parseCallouts = (text: string): ParseResult => {
     while (j < lines.length && lines[j].trim() === '') j++;
     const anchorMatch = j < lines.length ? lines[j].match(ANCHOR_LINE_RE) : null;
     if (anchorMatch) active.anchor = anchorMatch[1];
-    active.calloutLinks = parseLinks(active.text, active.startLine).filter(isAnchored);
-    active.links = [...active.calloutLinks];
+    active.bodyLinks = parseLinks(active.text, active.startLine).filter(isAnchored);
+    active.allLinks = [...active.bodyLinks];
     contexts.push(active);
     active = null;
     mathOpen = false;
@@ -137,9 +148,9 @@ export const parseCallouts = (text: string): ParseResult => {
         endLine: i,
         anchor: null,
         text: line + '\n',
-        links: [],
-        calloutLinks: [],
+        bodyLinks: [],
         proofLinks: [],
+        allLinks: [],
       };
       if (countMathToggles(line) % 2 === 1) mathOpen = true;
     } else if (active && (CALLOUT_LINE_RE.test(line) || mathOpen)) {
@@ -151,7 +162,7 @@ export const parseCallouts = (text: string): ParseResult => {
   }
   closeActive(lines.length - 1);
 
-  const byAnchor = new Map<string, CalloutContext>();
+  const byAnchor = new Map<string, ParsedCallout>();
   for (const ctx of contexts) if (ctx.anchor) byAnchor.set(ctx.anchor, ctx);
 
   for (const proof of proofs) {
@@ -160,9 +171,9 @@ export const parseCallouts = (text: string): ParseResult => {
     const proofBaseLine = parent.startLine + parent.text.split('\n').length - 1;
     const proofLinks = parseLinks(proof.text, proofBaseLine).filter(isAnchored);
     parent.text += proof.text;
-    parent.proof = true;
-    parent.proofLinks = parent.proofLinks.concat(proofLinks);
-    parent.links = parent.links.concat(proofLinks);
+    parent.proof = { text: proof.text, links: proofLinks };
+    parent.proofLinks = proofLinks;
+    parent.allLinks = [...parent.bodyLinks, ...proofLinks];
   }
 
   return { contexts, allAnchors };

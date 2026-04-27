@@ -1,9 +1,9 @@
 import * as React from 'react';
 import { useMemo, useState } from 'react';
-import { VaultIndex } from '../../models/vaultIndex';
-import { Finding, FindingKind } from '../../utils/types';
+import type { KnowledgeGraph } from '../../models/knowledgeGraph';
+import type { Issue, IssueReport } from '../../utils/issues';
 import { FileGroup } from './FileGroup';
-import { KIND_LABEL } from './findingLabels';
+import { labelForKind } from './issueLabels';
 
 export interface ResultsActions {
   fixDuplicates(): Promise<void>;
@@ -12,59 +12,64 @@ export interface ResultsActions {
 }
 
 export interface ResultsViewProps {
-  findings: readonly Finding[];
-  index: VaultIndex;
+  issues: IssueReport;
+  graph: KnowledgeGraph;
   actions: ResultsActions;
   onClose: () => void;
 }
 
 export const ResultsView = ({
-  findings,
-  index,
+  issues,
+  graph,
   actions,
   onClose,
 }: ResultsViewProps): React.ReactElement => {
   const [busy, setBusy] = useState<string | null>(null);
 
-  const counts = useMemo<Record<FindingKind, number>>(() => {
-    const c: Record<FindingKind, number> = {
-      'broken-file': 0,
-      'broken-anchor': 0,
-      duplicate: 0,
-      redundant: 0,
-    };
-    for (const f of findings) c[f.kind]++;
-    return c;
-  }, [findings]);
+  const counts: Record<Issue['kind'], number> = {
+    'broken-file': issues.brokenFiles.length,
+    'broken-anchor': issues.brokenAnchors.length,
+    duplicate: issues.duplicates.length,
+    redundant: issues.redundant.length,
+  };
+  const total = Object.values(counts).reduce((s, n) => s + n, 0);
 
-  const grouped = useMemo<[string, Finding[]][]>(() => {
-    const map = new Map<string, Finding[]>();
-    for (const f of findings) {
-      const arr = map.get(f.file.absPath) ?? [];
-      arr.push(f);
-      map.set(f.file.absPath, arr);
-    }
+  const grouped = useMemo<[string, Issue[]][]>(() => {
+    const all: Issue[] = [
+      ...issues.brokenFiles,
+      ...issues.brokenAnchors,
+      ...issues.duplicates,
+      ...issues.redundant,
+    ];
+    const map = all.reduce((acc, i) => {
+      const arr = acc.get(i.node.absPath) ?? [];
+      arr.push(i);
+      acc.set(i.node.absPath, arr);
+      return acc;
+    }, new Map<string, Issue[]>());
     return [...map.entries()].sort();
-  }, [findings]);
+  }, [issues]);
 
   const run = async (label: string, fn: () => Promise<void>): Promise<void> => {
     setBusy(label);
     try {
       await fn();
       onClose();
+    } catch (err) {
+      console.error('[Theorem Constellation] Results action failed', { action: label, error: err });
     } finally {
       setBusy(null);
     }
   };
 
-  return findings.length === 0 ?
+  return total === 0 ?
     <p>No issues found.</p> :
     (
       <div className="tc-root">
         <ul className="tc-summary">
-          {(Object.keys(counts) as FindingKind[]).map((k) => (
+          {(Object.keys(counts) as Issue['kind'][]).map((k) => (
             <li key={k}>
-              {KIND_LABEL[k]}: {counts[k]}
+              {labelForKind(k)}: {counts[k]}
             </li>
           ))}
         </ul>
@@ -83,7 +88,7 @@ export const ResultsView = ({
 
         <div className="tc-findings">
           {grouped.map(([path, items]) => (
-            <FileGroup key={path} path={path} findings={items} index={index} />
+            <FileGroup key={path} path={path} issues={items} graph={graph} />
           ))}
         </div>
       </div>

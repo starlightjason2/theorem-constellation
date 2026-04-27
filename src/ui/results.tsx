@@ -1,25 +1,16 @@
 import { App, Modal } from 'obsidian';
 import { createRoot, Root } from 'react-dom/client';
-import { Finding } from '../utils/types';
-import { VaultIndex } from '../models/vaultIndex';
+import type { IssueReport } from '../utils/issues';
+import type { KnowledgeGraph } from '../models/knowledgeGraph';
 import { ResultsActions, ResultsView } from './components/ResultsView';
 
-// ---------------------------------------------------------------------------
-// Obsidian modal wrapper
-// ---------------------------------------------------------------------------
-
-/**
- * Thin Obsidian Modal that mounts a React tree and tears it down on close.
- * All presentation lives in ResultsView; this class only owns React lifecycle
- * so the rest of the plugin can stay React-free.
- */
 export class ResultsModal extends Modal {
   private root: Root | null = null;
 
   constructor(
     app: App,
-    private readonly findings: readonly Finding[],
-    private readonly index: VaultIndex,
+    private readonly issues: IssueReport,
+    private readonly graph: KnowledgeGraph,
     private readonly actions: ResultsActions,
   ) {
     super(app);
@@ -30,8 +21,8 @@ export class ResultsModal extends Modal {
     this.root = createRoot(this.contentEl);
     this.root.render(
       <ResultsView
-        findings={this.findings}
-        index={this.index}
+        issues={this.issues}
+        graph={this.graph}
         actions={this.actions}
         onClose={() => this.close()}
       />,

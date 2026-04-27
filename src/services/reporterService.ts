@@ -1,89 +1,83 @@
-import { VaultIndex } from '../models/vaultIndex';
-import { chainNames, linkName } from '../utils/helpers';
-import { Finding } from '../utils/types';
-
-// ---------------------------------------------------------------------------
-// Reporter
-// ---------------------------------------------------------------------------
+import { chainNames } from '../utils/helpers';
+import type { Issue, IssueReport } from '../utils/issues';
+import type { KnowledgeGraph } from '../models/knowledgeGraph';
 
 export interface ReportOptions {
   brief?: boolean;
 }
 
 /**
- * Renders findings as a plain-text report. Pure function over its inputs;
- * the caller decides where the string goes (clipboard, console, file).
+ * Renders an IssueReport as plain text grouped by file → callout → issue.
+ * Pure over its inputs; the caller decides where the string goes.
+ * Currently has no consumer in the plugin — kept for potential CLI use.
  */
 export class ReporterService {
-  constructor(private readonly index: VaultIndex) { }
+  constructor(private readonly graph: KnowledgeGraph) { }
 
-  format = (findings: readonly Finding[], opts: ReportOptions = {}): string => {
-    if (findings.length === 0) return 'No issues found.\n';
+  format = (report: IssueReport, opts: ReportOptions = {}): string => {
+    const all: Issue[] = [
+      ...report.brokenFiles,
+      ...report.brokenAnchors,
+      ...report.duplicates,
+      ...report.redundant,
+    ];
+    if (all.length === 0) return 'No issues found.\n';
 
-    const byFile = new Map<string, Finding[]>();
-    for (const f of findings) {
-      const arr = byFile.get(f.file.absPath) ?? [];
-      arr.push(f);
-      byFile.set(f.file.absPath, arr);
-    }
+    const byFile = all.reduce((acc, i) => {
+      const arr = acc.get(i.node.absPath) ?? [];
+      arr.push(i);
+      acc.set(i.node.absPath, arr);
+      return acc;
+    }, new Map<string, Issue[]>());
 
     const lines: string[] = [];
-    for (const [path, items] of [...byFile.entries()].sort()) {
+    [...byFile.entries()].sort().forEach(([path, items]) => {
       lines.push('', '='.repeat(40), `FILE: ${path}`, '='.repeat(40));
-      const byCtx = new Map<unknown, Finding[]>();
-      for (const f of items) {
-        const arr = byCtx.get(f.ctx) ?? [];
-        arr.push(f);
-        byCtx.set(f.ctx, arr);
-      }
-      for (const [ctxObj, arr] of byCtx) {
-        const ctx = ctxObj as Finding['ctx'];
-        lines.push('', `  CALLOUT: ${this.ctxLabel(ctx)}`);
-        for (const f of arr) lines.push(...this.formatOne(f, opts));
-      }
-    }
-    lines.push('', `${findings.length} finding(s).`);
+      const byNode = items.reduce((acc, i) => {
+        const arr = acc.get(i.node) ?? [];
+        arr.push(i);
+        acc.set(i.node, arr);
+        return acc;
+      }, new Map(items.map((i) => [i.node, [] as Issue[]])));
+
+      byNode.forEach((arr, node) => {
+        const anchor = `^${node.anchor}`;
+        lines.push('', `  CALLOUT: ${node.name}  [${node.anchor}]  ${anchor}  L${node.startLine + 1}`);
+        arr.forEach((i) => lines.push(...this.formatOne(i, opts)));
+      });
+    });
+    lines.push('', `${all.length} finding(s).`);
     return lines.join('\n') + '\n';
   };
 
-  private readonly ctxLabel = (ctx: Finding['ctx']): string => {
-    const name = ctx.name || ctx.type;
-    const anchor = ctx.anchor ? `^${ctx.anchor}` : '(no anchor)';
-    return `${name}  [${ctx.type}]  ${anchor}  L${ctx.startLine + 1}`;
-  };
-
-  private readonly formatOne = (f: Finding, opts: ReportOptions): string[] => {
-    const fromAbs = f.file.absPath;
+  private readonly formatOne = (issue: Issue, opts: ReportOptions): string[] => {
     if (opts.brief) {
-      const tag = f.kind.toUpperCase();
-      return [`    L${f.link.line + 1}  ${tag.padEnd(13)} ${f.link.raw}`];
+      return [`    L${issue.link.line + 1}  ${issue.kind.toUpperCase().padEnd(13)} ${issue.link.raw}`];
     }
-    switch (f.kind) {
+    switch (issue.kind) {
       case 'broken-file':
         return [
-          `    [BROKEN-FILE]    L${f.link.line + 1}  ${f.link.raw}`,
+          `    [BROKEN-FILE]    L${issue.link.line + 1}  ${issue.link.raw}`,
           `        target file does not exist anywhere in the vault`,
         ];
       case 'broken-anchor':
         return [
-          `    [BROKEN-ANCHOR]  L${f.link.line + 1}  ${f.link.raw}`,
-          `        anchor "^${f.link.anchor}" not found in target file`,
+          `    [BROKEN-ANCHOR]  L${issue.link.line + 1}  ${issue.link.raw}`,
+          `        anchor "^${issue.link.anchor}" not found in target file`,
         ];
       case 'duplicate':
         return [
-          `    [DUPLICATE]      L${f.link.line + 1}  "${linkName(this.index, f.link, fromAbs)}"`,
-          `        link:           ${f.link.raw}`,
-          `        already linked: ${f.evidence?.firstRaw ?? '?'}`,
+          `    [DUPLICATE]      L${issue.link.line + 1}  "${this.graph.displayName(issue.link)}"`,
+          `        link:           ${issue.link.raw}`,
+          `        already linked: ${issue.firstRaw}`,
         ];
       case 'redundant': {
-        const via = f.evidence?.via;
-        const path = f.evidence?.path ?? [];
-        const hops = Math.max(0, path.length - 1);
+        const hops = Math.max(0, issue.path.length - 1);
         return [
-          `    [REDUNDANT]      L${f.link.line + 1}  "${linkName(this.index, f.link, fromAbs)}"`,
-          `        link:           ${f.link.raw}`,
-          `        implied by:     ${via?.raw ?? '?'}  ("${via ? linkName(this.index, via, fromAbs) : '?'}")`,
-          `        chain (${hops} hop${hops === 1 ? '' : 's'}):  ${chainNames(this.index, path)}`,
+          `    [REDUNDANT]      L${issue.link.line + 1}  "${this.graph.displayName(issue.link)}"`,
+          `        link:           ${issue.link.raw}`,
+          `        implied by:     ${issue.via.raw}  ("${this.graph.displayName(issue.via)}")`,
+          `        chain (${hops} hop${hops === 1 ? '' : 's'}):  ${chainNames(issue.path)}`,
         ];
       }
     }

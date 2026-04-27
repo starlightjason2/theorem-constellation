@@ -1,26 +1,25 @@
 import * as React from 'react';
-import { VaultIndex } from '../../models/vaultIndex';
-import { linkName } from '../../utils/helpers';
-import { Finding } from '../../utils/types';
-import { KIND_LABEL } from './findingLabels';
+import type { KnowledgeGraph } from '../../models/knowledgeGraph';
+import type { Issue } from '../../utils/issues';
+import { labelForKind } from './issueLabels';
 
 export interface FileGroupProps {
   path: string;
-  findings: Finding[];
-  index: VaultIndex;
+  issues: Issue[];
+  graph: KnowledgeGraph;
 }
 
-export const FileGroup = ({ path, findings, index }: FileGroupProps): React.ReactElement => {
+export const FileGroup = ({ path, issues, graph }: FileGroupProps): React.ReactElement => {
   return (
     <div className="tc-file">
       <strong>{path}</strong>
       <ul>
-        {findings.map((f, i) => (
-          <li key={i}>
-            <span className="tc-line">L{f.link.line + 1}</span>{' '}
-            <span className="tc-kind">{KIND_LABEL[f.kind]}</span>{' '}
-            <code>{f.link.raw}</code>{' '}
-            <span className="tc-name">"{linkName(index, f.link, f.file.absPath)}"</span>
+        {issues.map((i, k) => (
+          <li key={k}>
+            <span className="tc-line">L{i.link.line + 1}</span>{' '}
+            <span className="tc-kind">{labelForKind(i.kind)}</span>{' '}
+            <code>{i.link.raw}</code>{' '}
+            <span className="tc-name">"{graph.displayName(i.link)}"</span>
           </li>
         ))}
       </ul>
