@@ -1,23 +1,7 @@
-import { CalloutContext, FileEntry, VaultReader, WikiLink, nodeKey } from './types';
-import { MARKDOWN_EXT, SKIP_DIR_RE } from './constants';
-import { parseCallouts } from './parsing';
-
-function basenameNoExt(path: string): string {
-  const slash = path.lastIndexOf('/');
-  const name = slash >= 0 ? path.slice(slash + 1) : path;
-  return name.endsWith(MARKDOWN_EXT) ? name.slice(0, -MARKDOWN_EXT.length) : name;
-}
-
-function dirname(path: string): string {
-  const slash = path.lastIndexOf('/');
-  return slash >= 0 ? path.slice(0, slash) : '';
-}
-
-function commonPrefixLen(a: string, b: string): number {
-  let i = 0;
-  while (i < a.length && i < b.length && a[i] === b[i]) i++;
-  return i;
-}
+import { CalloutContext, FileEntry, VaultReader, WikiLink, nodeKey } from '../utils/types';
+import { MARKDOWN_EXT, SKIP_DIR_RE } from '../constants';
+import { parseCallouts } from '../utils/parsing';
+import { basenameNoExt, commonPrefixLen, dirname } from '../utils/helpers';
 
 /**
  * Indexes every markdown file in the vault and exposes lookups used by the
@@ -28,7 +12,7 @@ export class VaultIndex {
   readonly byBasename = new Map<string, string[]>();
   readonly byAnchor = new Map<string, string[]>();
 
-  private constructor(private readonly reader: VaultReader) {}
+  private constructor(private readonly reader: VaultReader) { }
 
   static async build(reader: VaultReader): Promise<VaultIndex> {
     const idx = new VaultIndex(reader);

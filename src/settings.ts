@@ -7,7 +7,6 @@ export interface TheoremConstellationSettings {
   enableBrokenLinks: boolean;
   enableDuplicate: boolean;
   enableRedundant: boolean;
-  gitBackup: boolean;
 }
 
 export const DEFAULT_SETTINGS: TheoremConstellationSettings = {
@@ -15,7 +14,6 @@ export const DEFAULT_SETTINGS: TheoremConstellationSettings = {
   enableBrokenLinks: true,
   enableDuplicate: true,
   enableRedundant: true,
-  gitBackup: false,
 };
 
 export class TheoremConstellationSettingTab extends PluginSettingTab {
@@ -69,14 +67,5 @@ export class TheoremConstellationSettingTab extends PluginSettingTab {
         }),
       );
 
-    new Setting(containerEl)
-      .setName('Git checkpoint before fix')
-      .setDesc('If the vault is a git repo, commit pending changes before applying fixes.')
-      .addToggle((t) =>
-        t.setValue(this.plugin.settings.gitBackup).onChange(async (v) => {
-          this.plugin.settings.gitBackup = v;
-          await this.plugin.saveSettings();
-        }),
-      );
   }
 }

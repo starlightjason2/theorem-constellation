@@ -1,7 +1,7 @@
-import { Diagnoser, DiagnosticRule } from '../rules';
-import { LinkGraph } from '../graph';
-import { VaultIndex } from '../vaultIndex';
-import { Finding, VaultReader } from '../types';
+import { Diagnoser, DiagnosticRule } from '../models/rules';
+import { LinkGraph } from '../models/graph';
+import { Finding, VaultReader } from '../utils/types';
+import { VaultIndex } from '../models/vaultIndex';
 
 export interface ScanResult {
   index: VaultIndex;
@@ -19,11 +19,11 @@ export interface ScanConfig {
  * caller's responsibility; the service is intentionally stateless so each
  * invocation reflects the latest vault contents.
  */
-export class ScanService {
+export class ScannerService {
   constructor(
     private readonly reader: VaultReader,
     private readonly config: ScanConfig,
-  ) {}
+  ) { }
 
   async scan(): Promise<ScanResult> {
     const index = await VaultIndex.build(this.reader);

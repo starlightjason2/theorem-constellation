@@ -1,6 +1,6 @@
 /**
  * Tunable configuration shared across the plugin. Anything you might want
- * to tweak from one place — depth caps, skip patterns, git messages,
+ * to tweak from one place — depth caps, skip patterns,
  * proof-block markers — lives here. Pure constants only; no logic.
  */
 
@@ -20,12 +20,6 @@ export const MARKDOWN_EXT = '.md';
 /** Vault paths that match this pattern are skipped during indexing. */
 export const SKIP_DIR_RE =
   /(^|\/)(\.obsidian|\.git|\.trash|node_modules|Assets)(\/|$)/;
-
-// --- Git checkpoint --------------------------------------------------------
-
-/** Commit message used for the pre-fix git checkpoint. */
-export const GIT_CHECKPOINT_MESSAGE =
-  'chore: checkpoint before theorem-constellation fix';
 
 // --- Proof-block markers ---------------------------------------------------
 

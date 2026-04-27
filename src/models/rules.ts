@@ -1,6 +1,6 @@
-import { CalloutContext, FileEntry, Finding, PathNode, WikiLink, nodeKey } from './types';
+import { CalloutContext, FileEntry, Finding, PathNode, WikiLink, nodeKey } from '../utils/types';
 import { LinkGraph } from './graph';
-import { VaultIndex } from './vaultIndex';
+import { VaultIndex } from '../models/vaultIndex';
 
 // ---------------------------------------------------------------------------
 // Rule strategy interface
@@ -203,7 +203,7 @@ export class RedundantRule implements DiagnosticRule {
  * subset them (e.g. UI checkbox), and tests can supply mocks.
  */
 export class Diagnoser {
-  constructor(private readonly rules: readonly DiagnosticRule[]) {}
+  constructor(private readonly rules: readonly DiagnosticRule[]) { }
 
   static withDefaults(): Diagnoser {
     return new Diagnoser([new BrokenLinksRule(), new DuplicateRule(), new RedundantRule()]);

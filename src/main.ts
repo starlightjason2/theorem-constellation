@@ -1,15 +1,15 @@
-import { Notice, Plugin } from 'obsidian';
+import { Notice, Plugin, WorkspaceLeaf } from 'obsidian';
 import { ObsidianVaultAdapter } from './adapters/obsidianVaultAdapter';
+import { GraphView, VIEW_TYPE_GRAPH } from './ui/graphView';
 import {
   BrokenLinksRule,
   DiagnosticRule,
   DuplicateRule,
   RedundantRule,
-} from './rules';
-import { Finding, FindingKind } from './types';
-import { FixOutcome, FixService, GitBackupService } from './services/fix';
-import { Naming } from './services/reporting';
-import { ScanResult, ScanService } from './services/scan';
+} from './models/rules';
+import { Finding, FindingKind } from './utils/types';
+import { FixOutcome, GraphFixerService } from './services/graphFixerService';
+import { ScanResult, ScannerService } from './services/scannerService';
 import {
   DEFAULT_SETTINGS,
   TheoremConstellationSettings,
@@ -28,8 +28,16 @@ export default class TheoremConstellationPlugin extends Plugin {
     await this.loadSettings();
     this.addSettingTab(new TheoremConstellationSettingTab(this.app, this));
 
+    this.registerView(VIEW_TYPE_GRAPH, (leaf: WorkspaceLeaf) => new GraphView(leaf, this));
+
+    this.addRibbonIcon('network', 'Theorem Constellation: open graph view', () => void this.activateGraphView());
     this.addRibbonIcon('link', 'Theorem Constellation: scan vault', () => void this.scanAndShow());
 
+    this.addCommand({
+      id: 'open-graph-view',
+      name: 'Open graph view',
+      callback: () => void this.activateGraphView(),
+    });
     this.addCommand({
       id: 'scan-vault',
       name: 'Scan vault for wikilink issues',
@@ -60,39 +68,35 @@ export default class TheoremConstellationPlugin extends Plugin {
     await this.saveData(this.settings);
   }
 
-  private rules(): DiagnosticRule[] {
+  private readonly rules = (): DiagnosticRule[] => {
     const out: DiagnosticRule[] = [];
     if (this.settings.enableBrokenLinks) out.push(new BrokenLinksRule());
     if (this.settings.enableDuplicate) out.push(new DuplicateRule());
     if (this.settings.enableRedundant) out.push(new RedundantRule());
     return out;
-  }
+  };
 
-  private adapter(): ObsidianVaultAdapter {
+  private readonly adapter = (): ObsidianVaultAdapter => {
     return new ObsidianVaultAdapter(this.app);
-  }
+  };
 
-  private fixService(): FixService {
-    const vaultRoot = this.vaultBasePath();
-    const backup =
-      this.settings.gitBackup && vaultRoot ? new GitBackupService(vaultRoot) : null;
-    return new FixService(this.adapter(), backup);
-  }
+  private readonly fixService = (): GraphFixerService => {
+    return new GraphFixerService(this.adapter());
+  };
 
-  private async snapshot(): Promise<ScanResult> {
-    return new ScanService(this.adapter(), {
+  private readonly snapshot = async (): Promise<ScanResult> => {
+    return new ScannerService(this.adapter(), {
       maxDepth: this.settings.maxDepth,
       rules: this.rules(),
     }).scan();
-  }
+  };
 
-  private async scanAndShow(): Promise<void> {
+  private readonly scanAndShow = async (): Promise<void> => {
     const notice = new Notice('Theorem Constellation: scanning…', 0);
     try {
       const snap = await this.snapshot();
       notice.hide();
-      const naming = new Naming(snap.index);
-      new ResultsModal(this.app, snap.findings, naming, {
+      new ResultsModal(this.app, snap.findings, snap.index, {
         fixDuplicates: () => this.runFix(new Set(['duplicate']), snap),
         fixRedundant: () => this.runFix(new Set(['redundant']), snap),
         fixBroken: () => this.runRepoint(snap),
@@ -101,37 +105,37 @@ export default class TheoremConstellationPlugin extends Plugin {
       notice.hide();
       new Notice(`Theorem Constellation failed: ${(err as Error).message}`);
     }
-  }
+  };
 
-  private async runFix(kinds: ReadonlySet<FindingKind>, snap?: ScanResult): Promise<void> {
+  private readonly runFix = async (
+    kinds: ReadonlySet<FindingKind>,
+    snap?: ScanResult,
+  ): Promise<void> => {
     const { findings } = snap ?? (await this.snapshot());
     const outcome = await this.fixService().applyFixes(findings, kinds);
     this.announce(outcome, 'fixed');
-  }
+  };
 
-  private async runRepoint(snap?: ScanResult): Promise<void> {
+  private readonly runRepoint = async (snap?: ScanResult): Promise<void> => {
     const s = snap ?? (await this.snapshot());
     const outcome = await this.fixService().repointBrokenAnchors(s.findings, s.index);
     this.announce(outcome, 'repointed');
-  }
+  };
 
-  private announce(outcome: FixOutcome, verb: string): void {
-    const { summary, backup } = outcome;
-    const parts = [
+  private readonly announce = (outcome: FixOutcome, verb: string): void => {
+    const { summary } = outcome;
+    new Notice(
       `Theorem Constellation: ${verb} ${summary.linksRemoved} link(s) in ${summary.filesChanged} file(s).`,
-    ];
-    if (backup && backup.status === 'committed') parts.push('Pre-fix git checkpoint created.');
-    if (backup && backup.status === 'unavailable')
-      parts.push(`Git checkpoint skipped: ${backup.message}`);
-    new Notice(parts.join(' '));
-  }
+    );
+  };
 
-  private vaultBasePath(): string | null {
-    const adapter = this.app.vault.adapter as { basePath?: string; getBasePath?: () => string };
-    if (typeof adapter.getBasePath === 'function') return adapter.getBasePath();
-    if (typeof adapter.basePath === 'string') return adapter.basePath;
-    return null;
-  }
+  private readonly activateGraphView = async (): Promise<void> => {
+    const { workspace } = this.app;
+    const leaves = workspace.getLeavesOfType(VIEW_TYPE_GRAPH);
+    const leaf = leaves.length > 0 ? leaves[0] : workspace.getLeaf('tab');
+    await leaf.setViewState({ type: VIEW_TYPE_GRAPH, active: true });
+    workspace.revealLeaf(leaf);
+  };
 }
 
 export type { Finding };

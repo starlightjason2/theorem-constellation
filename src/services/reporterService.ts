@@ -1,38 +1,6 @@
-import { Finding, PathNode, WikiLink } from '../types';
-import { VaultIndex } from '../vaultIndex';
-
-// ---------------------------------------------------------------------------
-// Naming
-// ---------------------------------------------------------------------------
-
-/**
- * Turns abstract graph nodes and wikilinks into human-readable names.
- * Order of preference: explicit display text -> destination callout name ->
- * destination file basename. Used by both the text reporter and the React UI.
- */
-export class Naming {
-  constructor(private readonly index: VaultIndex) {}
-
-  nodeName(abs: string, anchor: string | null): string {
-    if (anchor) {
-      const ctx = this.index.resolveAnchor(abs, anchor);
-      if (ctx?.name) return ctx.name;
-    }
-    const file = this.index.byPath.get(abs);
-    return file ? file.basename : '?';
-  }
-
-  linkName(link: WikiLink, fromAbs: string): string {
-    if (link.display) return link.display;
-    const abs = this.index.resolveFile(link.file, fromAbs);
-    if (abs) return this.nodeName(abs, link.anchor);
-    return link.file || (link.anchor ? `#^${link.anchor}` : '?');
-  }
-
-  chainNames(path: PathNode[]): string {
-    return path.map((p) => this.nodeName(p.abs, p.anchor)).join(' -> ');
-  }
-}
+import { VaultIndex } from '../models/vaultIndex';
+import { chainNames, linkName } from '../utils/helpers';
+import { Finding } from '../utils/types';
 
 // ---------------------------------------------------------------------------
 // Reporter
@@ -46,10 +14,10 @@ export interface ReportOptions {
  * Renders findings as a plain-text report. Pure function over its inputs;
  * the caller decides where the string goes (clipboard, console, file).
  */
-export class Reporter {
-  constructor(private readonly naming: Naming) {}
+export class ReporterService {
+  constructor(private readonly index: VaultIndex) { }
 
-  format(findings: readonly Finding[], opts: ReportOptions = {}): string {
+  format = (findings: readonly Finding[], opts: ReportOptions = {}): string => {
     if (findings.length === 0) return 'No issues found.\n';
 
     const byFile = new Map<string, Finding[]>();
@@ -76,15 +44,15 @@ export class Reporter {
     }
     lines.push('', `${findings.length} finding(s).`);
     return lines.join('\n') + '\n';
-  }
+  };
 
-  private ctxLabel(ctx: Finding['ctx']): string {
+  private readonly ctxLabel = (ctx: Finding['ctx']): string => {
     const name = ctx.name || ctx.type;
     const anchor = ctx.anchor ? `^${ctx.anchor}` : '(no anchor)';
     return `${name}  [${ctx.type}]  ${anchor}  L${ctx.startLine + 1}`;
-  }
+  };
 
-  private formatOne(f: Finding, opts: ReportOptions): string[] {
+  private readonly formatOne = (f: Finding, opts: ReportOptions): string[] => {
     const fromAbs = f.file.absPath;
     if (opts.brief) {
       const tag = f.kind.toUpperCase();
@@ -103,7 +71,7 @@ export class Reporter {
         ];
       case 'duplicate':
         return [
-          `    [DUPLICATE]      L${f.link.line + 1}  "${this.naming.linkName(f.link, fromAbs)}"`,
+          `    [DUPLICATE]      L${f.link.line + 1}  "${linkName(this.index, f.link, fromAbs)}"`,
           `        link:           ${f.link.raw}`,
           `        already linked: ${f.evidence?.firstRaw ?? '?'}`,
         ];
@@ -112,12 +80,12 @@ export class Reporter {
         const path = f.evidence?.path ?? [];
         const hops = Math.max(0, path.length - 1);
         return [
-          `    [REDUNDANT]      L${f.link.line + 1}  "${this.naming.linkName(f.link, fromAbs)}"`,
+          `    [REDUNDANT]      L${f.link.line + 1}  "${linkName(this.index, f.link, fromAbs)}"`,
           `        link:           ${f.link.raw}`,
-          `        implied by:     ${via?.raw ?? '?'}  ("${via ? this.naming.linkName(via, fromAbs) : '?'}")`,
-          `        chain (${hops} hop${hops === 1 ? '' : 's'}):  ${this.naming.chainNames(path)}`,
+          `        implied by:     ${via?.raw ?? '?'}  ("${via ? linkName(this.index, via, fromAbs) : '?'}")`,
+          `        chain (${hops} hop${hops === 1 ? '' : 's'}):  ${chainNames(this.index, path)}`,
         ];
       }
     }
-  }
+  };
 }

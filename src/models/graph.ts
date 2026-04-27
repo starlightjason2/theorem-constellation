@@ -1,6 +1,6 @@
 import cytoscape, { Core, NodeSingular } from 'cytoscape';
-import { DEFAULT_MAX_DEPTH } from './constants';
-import { nodeKey } from './types';
+import { DEFAULT_MAX_DEPTH } from '../constants';
+import { nodeKey } from '../utils/types';
 import { VaultIndex } from './vaultIndex';
 
 /**

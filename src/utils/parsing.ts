@@ -1,5 +1,5 @@
 import { CalloutContext, WikiLink } from './types';
-import { PROOF_END_RE, PROOF_START_RE } from './constants';
+import { PROOF_END_RE, PROOF_START_RE } from '../constants';
 
 // ---------------------------------------------------------------------------
 // Wikilinks
@@ -8,7 +8,7 @@ import { PROOF_END_RE, PROOF_START_RE } from './constants';
 const WIKILINK_RE = /\[\[([^\[\]]+?)\]\]/g;
 
 /** Extracts wikilinks from a markdown chunk. */
-export function parseLinks(text: string, baseLine = 0): WikiLink[] {
+export const parseLinks = (text: string, baseLine = 0): WikiLink[] => {
   const out: WikiLink[] = [];
   for (const m of text.matchAll(WIKILINK_RE)) {
     const start = m.index ?? 0;
@@ -36,7 +36,7 @@ export function parseLinks(text: string, baseLine = 0): WikiLink[] {
     out.push({ raw: m[0], file, anchor, heading, display, index: start, line });
   }
   return out;
-}
+};
 
 // ---------------------------------------------------------------------------
 // Callouts (with proof-block merging)
@@ -55,7 +55,7 @@ interface PendingProof {
   text: string;
 }
 
-function countMathToggles(line: string): number {
+const countMathToggles = (line: string): number => {
   let n = 0;
   for (let i = 0; i < line.length - 1; i++) {
     if (line[i] === '$' && line[i + 1] === '$') {
@@ -64,7 +64,7 @@ function countMathToggles(line: string): number {
     }
   }
   return n;
-}
+};
 
 export interface ParseResult {
   contexts: CalloutContext[];
@@ -76,7 +76,7 @@ export interface ParseResult {
  * the callout they prove (matched by ^anchor). Display-math fences inside a
  * callout are treated as part of the callout body even when un-prefixed.
  */
-export function parseCallouts(text: string): ParseResult {
+export const parseCallouts = (text: string): ParseResult => {
   const lines = text.split('\n');
   const contexts: CalloutContext[] = [];
   const proofs: PendingProof[] = [];
@@ -166,4 +166,4 @@ export function parseCallouts(text: string): ParseResult {
   }
 
   return { contexts, allAnchors };
-}
+};

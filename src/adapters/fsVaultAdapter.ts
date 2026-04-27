@@ -1,7 +1,7 @@
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { MARKDOWN_EXT, SKIP_DIR_RE } from '../constants';
-import { VaultIO } from '../types';
+import { VaultIO } from '../utils/types';
 
 /**
  * Node-fs implementation of VaultIO. Useful for headless tooling and tests.
@@ -9,7 +9,7 @@ import { VaultIO } from '../types';
  * Obsidian adapter emits, so the rest of the plugin stays platform-agnostic.
  */
 export class FsVaultAdapter implements VaultIO {
-  constructor(private readonly root: string) {}
+  constructor(private readonly root: string) { }
 
   async list(): Promise<string[]> {
     const out: string[] = [];

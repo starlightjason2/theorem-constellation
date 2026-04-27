@@ -1,25 +1,10 @@
-import { MARKDOWN_EXT } from './constants';
-import { Finding, FindingKind, VaultIO } from './types';
-import { VaultIndex } from './vaultIndex';
+import { MARKDOWN_EXT } from '../constants';
+import { VaultIndex } from '../models/vaultIndex';
+import { unlink } from '../utils/helpers';
+import { Finding, FindingKind, VaultIO } from '../utils/types';
 
-/**
- * Strips a wikilink down to its readable display text:
- *   [[X#^a|Display]] -> Display
- *   [[X|Display]]    -> Display
- *   [[X#^a]]         -> X
- *   [[X]]            -> X
- *   [[#^a]]          -> kept verbatim (no safe fallback)
- */
-export function unlink(raw: string): string {
-  const inner = raw.slice(2, -2);
-  const pipeAt = inner.indexOf('|');
-  if (pipeAt >= 0) return inner.slice(pipeAt + 1);
-  const hashAt = inner.indexOf('#');
-  if (hashAt >= 0) {
-    const filePart = inner.slice(0, hashAt).trim();
-    return filePart ? filePart : raw;
-  }
-  return inner.trim() || raw;
+export interface FixOutcome {
+  summary: FixSummary;
 }
 
 export interface FixSummary {
@@ -28,14 +13,33 @@ export interface FixSummary {
 }
 
 /**
- * Applies fixes for a chosen subset of finding kinds. Each callout's text is
- * mutated in isolation, then spliced back into the file, so unrelated content
- * (whitespace, math fences, paragraph breaks) is preserved verbatim.
+ * Coordinates a fix run and executes fix logic inline.
  */
-export class Fixer {
-  constructor(private readonly io: VaultIO) {}
+export class GraphFixerService {
+  constructor(private readonly io: VaultIO) { }
 
   async applyFixes(
+    findings: readonly Finding[],
+    kinds: ReadonlySet<FindingKind>,
+  ): Promise<FixOutcome> {
+    const summary = await this.applyFixesInternal(findings, kinds);
+    return { summary };
+  }
+
+  async repointBrokenAnchors(
+    findings: readonly Finding[],
+    index: VaultIndex,
+  ): Promise<FixOutcome> {
+    const summary = await this.repointBrokenAnchorsInternal(findings, index);
+    return { summary };
+  }
+
+  /**
+   * Applies fixes for a chosen subset of finding kinds. Each callout's text is
+   * mutated in isolation, then spliced back into the file, so unrelated content
+   * (whitespace, math fences, paragraph breaks) is preserved verbatim.
+   */
+  private async applyFixesInternal(
     findings: readonly Finding[],
     kinds: ReadonlySet<FindingKind> = new Set<FindingKind>(['redundant', 'duplicate']),
   ): Promise<FixSummary> {
@@ -89,7 +93,7 @@ export class Fixer {
    * Repoints `[[OldFile#^anchor]]` → `[[NewFile#^anchor]]` when exactly one
    * file in the vault defines that anchor. Ambiguous anchors are skipped.
    */
-  async repointBrokenAnchors(
+  private async repointBrokenAnchorsInternal(
     findings: readonly Finding[],
     index: VaultIndex,
   ): Promise<FixSummary> {

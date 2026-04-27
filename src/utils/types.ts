@@ -23,7 +23,7 @@ export interface CalloutContext {
   links: WikiLink[];
   calloutLinks: WikiLink[];
   proofLinks: WikiLink[];
-  /** True when a `\begin{proof}…\end{proof}` block is attached to this callout. */
+  /** True when a `\begin{ proof }…\end{ proof } ` block is attached to this callout. */
   proof?: boolean;
 }
 
@@ -61,7 +61,7 @@ export interface Finding {
 }
 
 export const nodeKey = (absPath: string, anchor: string | null): string =>
-  `${absPath}::${anchor ?? ''}`;
+  `${absPath}::${anchor ?? ''} `;
 
 // --- IO contract -----------------------------------------------------------
 
@@ -74,4 +74,4 @@ export interface VaultWriter {
   write(path: string, content: string): Promise<void>;
 }
 
-export interface VaultIO extends VaultReader, VaultWriter {}
+export interface VaultIO extends VaultReader, VaultWriter { }
