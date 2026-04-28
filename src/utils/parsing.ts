@@ -1,18 +1,35 @@
-import type { ParsedLink, Proof } from './types';
-import { PROOF_END_RE, PROOF_START_RE } from '../constants';
+import { CalloutNode } from '../models/calloutNode';
+import type { WikiLink } from './types';
+import type { Proof } from '../models/calloutNode';
+import { PROOF_BLOCK_RE } from '../constants';
+import { isAnchored, lineNumberAt } from '../ui/utils/helpers';
 
-// ---------------------------------------------------------------------------
+// ===========================================================================
 // Wikilinks
-// ---------------------------------------------------------------------------
+// ===========================================================================
 
+/**
+ * Matches `[[...]]` non-greedily, capturing whatever's between the brackets.
+ * Refuses any nested `[` or `]` so that `[[a]] [[b]]` parses as two links
+ * rather than one.
+ */
 const WIKILINK_RE = /\[\[([^\[\]]+?)\]\]/g;
 
-/** Extracts wikilinks from a markdown chunk. */
-export const parseLinks = (text: string, baseLine = 0): ParsedLink[] => {
-  const out: ParsedLink[] = [];
-  for (const m of text.matchAll(WIKILINK_RE)) {
+/**
+ * Extract every wikilink from a markdown chunk into a flat `WikiLink[]`.
+ *
+ * `baseLine` lets callers re-anchor the line numbers when feeding in a
+ * substring that starts partway through a file (e.g. proof blocks).
+ *
+ * Image embeds (`![[file]]`) are excluded — detected via the character
+ * preceding the `[[`.
+ */
+export const parseLinks = (text: string, baseLine = 0): WikiLink[] =>
+  Array.from(text.matchAll(WIKILINK_RE)).flatMap((m): WikiLink[] => {
     const start = m.index ?? 0;
-    if (start > 0 && text[start - 1] === '!') continue;
+
+    // Skip embeds; we only want plain wikilinks.
+    if (start > 0 && text[start - 1] === '!') return [];
 
     const inner = m[1];
     const pipeAt = inner.indexOf('|');
@@ -22,159 +39,124 @@ export const parseLinks = (text: string, baseLine = 0): ParsedLink[] => {
     const hashAt = targetPart.indexOf('#');
     const file = (hashAt >= 0 ? targetPart.slice(0, hashAt) : targetPart).trim();
 
-    let anchor: string | null = null;
-    let heading: string | null = null;
-    if (hashAt >= 0) {
-      const tail = targetPart.slice(hashAt + 1).trim();
-      if (tail.startsWith('^')) anchor = tail.slice(1);
-      else heading = tail;
-    }
+    // Distinguish `#^anchor` (block ref) from `#Heading` (heading ref).
+    const tail = hashAt >= 0 ? targetPart.slice(hashAt + 1).trim() : null;
+    const anchor = tail?.startsWith('^') ? tail.slice(1) : null;
+    const heading = tail && !tail.startsWith('^') ? tail : null;
 
-    let line = baseLine;
-    for (let i = 0; i < start; i++) if (text[i] === '\n') line++;
+    const lineOffset = (text.slice(0, start).match(/\n/g) ?? []).length;
 
-    out.push({ raw: m[0], file, anchor, heading, display, index: start, line });
-  }
-  return out;
-};
+    return [{
+      raw: m[0], file, anchor, heading, display,
+      index: start,
+      line: baseLine + lineOffset,
+    }];
+  });
 
-// ---------------------------------------------------------------------------
-// Callouts (with proof-block merging)
-// ---------------------------------------------------------------------------
-
-const CALLOUT_HEAD_RE = /^\s*>\s*\[!(\w+)\]\s*(.*)$/;
-const CALLOUT_LINE_RE = /^\s*>/;
-const ANCHOR_LINE_RE = /^\^([\w-]+)\s*$/;
-const ANCHOR_ANY_RE = /^\s*(?:>\s*)?\^([\w-]+)\s*$/;
-
-const isAnchored = (l: ParsedLink): boolean => l.anchor !== null;
-
-interface PendingProof {
-  anchor: string;
-  text: string;
-}
-
-const countMathToggles = (line: string): number => {
-  let n = 0;
-  for (let i = 0; i < line.length - 1; i++) {
-    if (line[i] === '$' && line[i + 1] === '$') { n++; i++; }
-  }
-  return n;
-};
-
-/** A parsed callout extracted from a single markdown file. */
-export interface ParsedCallout {
-  type: string;
-  name: string;
-  startLine: number;
-  endLine: number;
-  anchor: string | null;
-  /** Full text: body + proof appended (used by the fixer for splice-based replacement). */
-  text: string;
-  bodyLinks: ParsedLink[];
-  proofLinks: ParsedLink[];
-  allLinks: ParsedLink[];
-  proof?: Proof;
-}
-
-export interface ParseResult {
-  contexts: ParsedCallout[];
-  allAnchors: Set<string>;
-}
+// ===========================================================================
+// Proof blocks
+// ===========================================================================
 
 /**
- * Splits a markdown file into callout contexts. Proof blocks are attached to
- * the callout they prove (matched by ^anchor). Display-math fences inside a
- * callout are treated as part of the callout body even when un-prefixed.
+ * Look up the `\begin{proof} @ [[#^anchor]] ... \end{proof}` block (if any)
+ * in `fileText` whose anchor matches `anchor`. Returns the parsed Proof —
+ * raw text plus its own resolved wikilinks — or `null` if no such block
+ * exists.
+ *
+ * Called from `parseCallouts` at the moment a callout is *resolved* (its
+ * `^anchor` has just been discovered): we ask "does any proof block claim
+ * this anchor?" and attach the result. There's at most one matching proof
+ * per anchor since anchors are globally unique.
  */
-export const parseCallouts = (text: string): ParseResult => {
-  const lines = text.split('\n');
-  const contexts: ParsedCallout[] = [];
-  const proofs: PendingProof[] = [];
-  const allAnchors = new Set<string>();
-  let active: ParsedCallout | null = null;
-  let mathOpen = false;
-  let proofOpen: PendingProof | null = null;
-
-  for (const line of lines) {
-    const m = line.match(ANCHOR_ANY_RE);
-    if (m) allAnchors.add(m[1]);
+export const parseProof = (fileText: string, anchor: string): Proof | null => {
+  for (const m of fileText.matchAll(PROOF_BLOCK_RE)) {
+    if (m[1] !== anchor) continue;
+    const startChar = m.index!;
+    // Trailing '\n' so the proof text always ends at a line boundary.
+    const text = m[0] + '\n';
+    // Use the actual proof start line so each WikiLink.line points at the
+    // real position in the source file.
+    const links = parseLinks(text, lineNumberAt(fileText, startChar)).filter(isAnchored);
+    return { text, links };
   }
+  return null;
+};
 
-  const closeActive = (endLine: number): void => {
-    if (!active) return;
-    active.endLine = endLine;
-    let j = endLine + 1;
-    while (j < lines.length && lines[j].trim() === '') j++;
-    const anchorMatch = j < lines.length ? lines[j].match(ANCHOR_LINE_RE) : null;
-    if (anchorMatch) active.anchor = anchorMatch[1];
-    active.bodyLinks = parseLinks(active.text, active.startLine).filter(isAnchored);
-    active.allLinks = [...active.bodyLinks];
-    contexts.push(active);
-    active = null;
-    mathOpen = false;
+// ===========================================================================
+// Callouts
+// ===========================================================================
+
+/** A line that opens a callout: `> [!type] Optional Title`. */
+const CALLOUT_HEAD_RE = /^\s*>\s*\[!(\w+)\]\s*(.*)$/;
+/** A bare anchor line: `^my-anchor`. */
+const ANCHOR_LINE_RE = /^\^([\w-]+)\s*$/;
+
+/**
+ * Split a markdown file into `CalloutNode`s.
+ *
+ * The closing rule is dead simple: a callout closes the moment we see a
+ * **blank line followed immediately by an `^anchor` line**. Everything
+ * between the `> [!type]` header and that blank-then-anchor pair is the
+ * callout body, regardless of `>` prefix, math fences, or anything else.
+ *
+ * Anchorless callouts (no blank+anchor pair found before EOF or before the
+ * next callout header) are silently dropped — they can't be graph nodes.
+ *
+ * Proof blocks are attached lazily via `parseProof` at the instant a
+ * callout resolves; they don't need any special handling in the walk.
+ */
+export const parseCallouts = (text: string, absPath: string): CalloutNode[] => {
+  const lines = text.split('\n');
+  const nodes: CalloutNode[] = [];
+
+  /** Mutable scratch for the in-progress callout. */
+  type Active = {
+    type: string;
+    name: string;
+    startLine: number;
+    text: string;
   };
+  let active: Active | null = null;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
 
-    if (proofOpen) {
-      proofOpen.text += line + '\n';
-      if (PROOF_END_RE.test(line)) {
-        proofs.push(proofOpen);
-        proofOpen = null;
+    // (1) Close: blank line, and the next line is an anchor.
+    if (active && line.trim() === '') {
+      const anchorMatch = lines[i + 1]?.match(ANCHOR_LINE_RE);
+      if (anchorMatch) {
+        const anchor = anchorMatch[1];
+        const links = parseLinks(active.text, active.startLine).filter(isAnchored);
+        const proof = parseProof(text, anchor);
+
+        nodes.push(new CalloutNode(
+          absPath, anchor, active.name || active.type,
+          active.startLine, i - 1, active.text,
+          links, proof ?? undefined,
+        ));
+
+        active = null;
+        i++; // also consume the anchor line so the outer loop skips it
+        continue;
       }
-      continue;
     }
 
-    const proofStart = line.match(PROOF_START_RE);
-    if (proofStart) {
-      closeActive(i - 1);
-      proofOpen = { anchor: proofStart[1], text: line + '\n' };
-      if (PROOF_END_RE.test(line)) {
-        proofs.push(proofOpen);
-        proofOpen = null;
-      }
-      continue;
-    }
-
-    const head = !mathOpen ? line.match(CALLOUT_HEAD_RE) : null;
+    // (2) Open: a `> [!type] Title` line starts a fresh callout. If one
+    //     was already open without a clean close, it's dropped (no anchor).
+    const head = line.match(CALLOUT_HEAD_RE);
     if (head) {
-      closeActive(i - 1);
       active = {
         type: head[1],
         name: head[2].trim(),
         startLine: i,
-        endLine: i,
-        anchor: null,
         text: line + '\n',
-        bodyLinks: [],
-        proofLinks: [],
-        allLinks: [],
       };
-      if (countMathToggles(line) % 2 === 1) mathOpen = true;
-    } else if (active && (CALLOUT_LINE_RE.test(line) || mathOpen)) {
-      active.text += line + '\n';
-      if (countMathToggles(line) % 2 === 1) mathOpen = !mathOpen;
-    } else if (active) {
-      closeActive(i - 1);
+      continue;
     }
-  }
-  closeActive(lines.length - 1);
 
-  const byAnchor = new Map<string, ParsedCallout>();
-  for (const ctx of contexts) if (ctx.anchor) byAnchor.set(ctx.anchor, ctx);
-
-  for (const proof of proofs) {
-    const parent = byAnchor.get(proof.anchor);
-    if (!parent) continue;
-    const proofBaseLine = parent.startLine + parent.text.split('\n').length - 1;
-    const proofLinks = parseLinks(proof.text, proofBaseLine).filter(isAnchored);
-    parent.text += proof.text;
-    parent.proof = { text: proof.text, links: proofLinks };
-    parent.proofLinks = proofLinks;
-    parent.allLinks = [...parent.bodyLinks, ...proofLinks];
+    // (3) Continue: any line while a callout is active is body text.
+    if (active) active.text += line + '\n';
   }
 
-  return { contexts, allAnchors };
+  return nodes;
 };

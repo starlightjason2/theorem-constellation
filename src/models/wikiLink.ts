@@ -1,30 +1,26 @@
 import type cytoscape from 'cytoscape';
-import type { ParsedLink } from '../utils/types';
 
 /**
- * A resolved directed edge in the knowledge graph. Carries the raw parsed
- * link data (for the fixer and reporter) alongside the resolved Cytoscape
- * endpoint IDs (uuidv5-based, deterministic from anchor strings).
+ * A resolved directed edge in the knowledge graph.
+ *
+ * Pure structural identity: `sourceId`, `targetId`, and a derived `id` for
+ * cytoscape. The lexical detail of the originating wikilink (raw text,
+ * display, line number, etc.) lives on the source `CalloutNode`'s
+ * `links` / `proofLinks` arrays as `ParsedLink`s — that's the right
+ * layer for "what the user typed". `WikiLink` answers the orthogonal
+ * question of "what the graph resolved".
+ *
+ * Constructed only when the target anchor resolves to a known node, so
+ * both endpoints are guaranteed to exist.
  */
-export class WikiLink {
+export class GraphEdge {
   readonly id: string;
-  readonly sourceId: string;
-  readonly targetId: string;
-  readonly raw: string;
-  readonly file: string;
-  readonly anchor: string;
-  readonly display: string | null;
-  readonly line: number;
 
-  constructor(sourceId: string, targetId: string, parsed: ParsedLink) {
-    this.id = `${sourceId}:${targetId}`;
-    this.sourceId = sourceId;
-    this.targetId = targetId;
-    this.raw = parsed.raw;
-    this.file = parsed.file;
-    this.anchor = parsed.anchor!;
-    this.display = parsed.display;
-    this.line = parsed.line;
+  constructor(
+    public readonly sourceId: string,
+    public readonly targetId: string,
+  ) {
+    this.id = `${sourceId}->${targetId}`;
   }
 
   toCyElement(): cytoscape.ElementDefinition {

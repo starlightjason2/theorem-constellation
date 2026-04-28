@@ -1,5 +1,5 @@
 import { v5 as uuidv5 } from 'uuid';
-import type { ParsedLink, Proof } from '../utils/types';
+import type { WikiLink } from '../utils/types';
 
 export const ANCHOR_UUID_NAMESPACE = '6ba7b810-9dad-11d1-80b4-00c04fd430c8';
 
@@ -18,16 +18,13 @@ export const anchorId = (anchor: string): string =>
 export class CalloutNode {
   readonly id: string;
   readonly contentHash: string;
-  readonly absPath: string;
+  readonly filePath: string;
   readonly anchor: string;
   readonly name: string;
   readonly startLine: number;
   readonly endLine: number;
-  /** Full callout text (body + proof appended) — used by the fixer for splicing. */
   readonly text: string;
-  readonly bodyLinks: ParsedLink[];
-  readonly proofLinks: ParsedLink[];
-  readonly allLinks: ParsedLink[];
+  readonly links: WikiLink[];
   readonly proof?: Proof;
 
   constructor(
@@ -37,19 +34,16 @@ export class CalloutNode {
     startLine: number,
     endLine: number,
     text: string,
-    bodyLinks: ParsedLink[],
-    proofLinks: ParsedLink[],
+    links: WikiLink[],
     proof?: Proof,
   ) {
-    this.absPath = absPath;
+    this.filePath = absPath;
     this.anchor = anchor;
     this.name = name;
     this.startLine = startLine;
     this.endLine = endLine;
     this.text = text;
-    this.bodyLinks = bodyLinks;
-    this.proofLinks = proofLinks;
-    this.allLinks = [...bodyLinks, ...proofLinks];
+    this.links = links;
     this.proof = proof;
     this.id = anchorId(anchor);
     this.contentHash = uuidv5(name + text, ANCHOR_UUID_NAMESPACE);
@@ -58,11 +52,18 @@ export class CalloutNode {
   toCyData(): Record<string, unknown> {
     const data: Record<string, unknown> = {
       id: this.id,
-      abs: this.absPath,
+      abs: this.filePath,
       anchor: this.anchor,
       name: this.name,
     };
     if (this.proof) data.proof = true;
     return data;
   }
+}
+
+/** A `\begin{proof}` block attached to a callout, with its own wikilinks. */
+
+export interface Proof {
+  text: string;
+  links: WikiLink[];
 }

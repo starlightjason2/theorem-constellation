@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node esbuild.config.mjs production",
     "dev": "node esbuild.config.mjs",
-    "sync-local": "bash scripts/sync-local.sh"
+    "sync-local": "npm run build; export OBSIDIAN_VAULT=/home/jason/Documents/School; bash scripts/sync-local.sh"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
@@ -20,8 +20,12 @@
   "dependencies": {
     "@types/cytoscape": "^3.21.9",
     "cytoscape": "^3.33.2",
+    "cytoscape-dom-node": "^1.2.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "react-markdown": "^10.1.0",
+    "rehype-mathjax": "^7.1.0",
+    "remark-math": "^6.0.0",
     "uuid": "^14.0.0"
   }
 }

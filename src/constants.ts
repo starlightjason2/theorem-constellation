@@ -1,31 +1,28 @@
 /**
- * Tunable configuration shared across the plugin. Anything you might want
- * to tweak from one place — depth caps, skip patterns,
- * proof-block markers — lives here. Pure constants only; no logic.
+ * Tunable configuration shared across the plugin.
+ * Pure constants only; no logic.
  */
 
 // --- Graph traversal -------------------------------------------------------
 
-/** Default cap on transitive-closure traversal when checking redundancy. */
-export const DEFAULT_MAX_DEPTH = 8;
-
-/** Allowed range for the maxDepth slider in settings. */
-export const MAX_DEPTH_RANGE = { min: 2, max: 20, step: 1 } as const;
+/** Hop cap for transitive-closure / redundancy detection. */
+export const DEFAULT_MAX_DEPTH = 5;
 
 // --- Vault filesystem ------------------------------------------------------
 
 /** Markdown file extension used by `endsWith` / basename trimming. */
 export const MARKDOWN_EXT = '.md';
 
-/** Vault paths that match this pattern are skipped during indexing. */
+/** Vault paths matching this pattern are skipped during indexing. */
 export const SKIP_DIR_RE =
   /(^|\/)(\.obsidian|\.git|\.trash|node_modules|Assets)(\/|$)/;
 
 // --- Proof-block markers ---------------------------------------------------
 
-/** Detects the start of a `\begin{proof}` block tied to an anchor. */
-export const PROOF_START_RE =
-  /`\\begin\{proof\}`\s*@\s*\[\[#\^([\w-]+)\]\]/;
-
-/** Detects the closing `\end{proof}` line of a proof block. */
-export const PROOF_END_RE = /`\\end\{proof\}`/;
+/**
+ * Matches an entire `\begin{proof} @ [[#^anchor]] ... \end{proof}` block in
+ * one regex (capturing the anchor name). The non-greedy `[\s\S]*?` spans
+ * multiple lines without needing the `s` (dotall) flag.
+ */
+export const PROOF_BLOCK_RE =
+  /`\\begin\{proof\}`\s*@\s*\[\[#\^([\w-]+)\]\][\s\S]*?`\\end\{proof\}`/g;

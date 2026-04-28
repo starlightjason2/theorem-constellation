@@ -6,37 +6,25 @@ import { GraphPanel } from './components/GraphPanel';
 
 export const VIEW_TYPE_GRAPH = 'theorem-constellation-graph';
 
+/**
+ * Obsidian view that hosts the React graph panel.
+ * Manages the React root lifecycle (create on open, unmount on close).
+ */
 export class GraphView extends ItemView {
   private root: Root | null = null;
 
-  constructor(
-    leaf: WorkspaceLeaf,
-    private readonly plugin: TheoremConstellationPlugin,
-  ) {
+  constructor(leaf: WorkspaceLeaf, _plugin: TheoremConstellationPlugin) {
     super(leaf);
   }
 
-  getViewType(): string {
-    return VIEW_TYPE_GRAPH;
-  }
-
-  getDisplayText(): string {
-    return 'Constellation';
-  }
-
-  getIcon(): string {
-    return 'git-fork';
-  }
+  getViewType(): string { return VIEW_TYPE_GRAPH; }
+  getDisplayText(): string { return 'Constellation'; }
+  getIcon(): string { return 'git-fork'; }
 
   async onOpen(): Promise<void> {
     this.contentEl.empty();
     this.root = createRoot(this.contentEl);
-    this.root.render(
-      createElement(GraphPanel, {
-        app: this.app,
-        getSettings: () => this.plugin.settings,
-      }),
-    );
+    this.root.render(createElement(GraphPanel, { app: this.app }));
   }
 
   async onClose(): Promise<void> {

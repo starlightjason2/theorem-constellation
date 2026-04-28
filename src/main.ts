@@ -1,156 +1,118 @@
 import { Notice, Plugin, WorkspaceLeaf } from 'obsidian';
 import { ObsidianVaultAdapter } from './adapters/obsidianVaultAdapter';
+import { KnowledgeGraph } from './models/knowledgeGraph';
 import { GraphView, VIEW_TYPE_GRAPH } from './ui/graphView';
-import { DiagnoserConfig, KnowledgeGraph } from './models/knowledgeGraph';
-import { FixOutcome, GraphFixerService } from './services/graphFixerService';
-import type { IssueReport } from './utils/issues';
-import {
-  DEFAULT_SETTINGS,
-  TheoremConstellationSettings,
-  TheoremConstellationSettingTab,
-} from './settings';
-import { ResultsModal } from './ui/results';
 
-const logPluginError = (scope: string, err: unknown): void => {
-  console.error(`[Theorem Constellation] ${scope}`, err);
-};
-
+/**
+ * Theorem Constellation plugin entry point.
+ *
+ * The plugin is intentionally minimal: it registers a single view, one way
+ * to open it, and two commands for redundancy detection. All UI lives in
+ * `GraphPanel`; redundancy results are logged to the dev console with a
+ * summary `Notice` shown to the user.
+ */
 export default class TheoremConstellationPlugin extends Plugin {
-  settings: TheoremConstellationSettings = DEFAULT_SETTINGS;
+  /**
+   * Cached graph snapshot, built once at plugin load and reused by every
+   * command. Stays in memory whether or not the graph view is rendered, so
+   * commands fire instantly instead of paying a vault re-parse on every run.
+   */
+  graph: KnowledgeGraph | null = null;
 
   async onload(): Promise<void> {
-    await this.loadSettings();
-    this.addSettingTab(new TheoremConstellationSettingTab(this.app, this));
-
     this.registerView(VIEW_TYPE_GRAPH, (leaf: WorkspaceLeaf) => new GraphView(leaf, this));
 
-    this.addRibbonIcon('network', 'Theorem Constellation: open graph view', () => void this.activateGraphView());
-    this.addRibbonIcon('link', 'Theorem Constellation: scan vault', () => void this.scanAndShow());
+    this.addRibbonIcon('network', 'Theorem Constellation: open graph view', () => {
+      void this.activateGraphView();
+    });
 
     this.addCommand({
       id: 'open-graph-view',
       name: 'Open graph view',
       callback: () => void this.activateGraphView(),
     });
+
     this.addCommand({
-      id: 'scan-vault',
-      name: 'Scan vault for wikilink issues',
-      callback: () => void this.scanAndShow(),
+      id: 'find-redundancies-vault',
+      name: 'Find redundant links (entire vault)',
+      callback: () => void this.runRedundancyCheck(),
     });
+
     this.addCommand({
-      id: 'fix-duplicates',
-      name: 'Fix duplicate wikilinks',
-      callback: () => void this.runFixDuplicates(),
+      id: 'find-redundancies-file',
+      name: 'Find redundant links (current file)',
+      // `checkCallback` lets the command vanish from the palette when no file
+      // is open, instead of presenting an option that can't actually fire.
+      checkCallback: (checking: boolean) => {
+        const file = this.app.workspace.getActiveFile();
+        if (!file) return false;
+        if (!checking) void this.runRedundancyCheck(file.path);
+        return true;
+      },
     });
-    this.addCommand({
-      id: 'fix-redundant',
-      name: 'Fix redundant wikilinks',
-      callback: () => void this.runFixRedundant(),
-    });
-    this.addCommand({
-      id: 'repoint-broken-anchors',
-      name: 'Repoint broken anchors',
-      callback: () => void this.runRepoint(),
+
+    // Preload the graph in the background once Obsidian's workspace + metadata
+    // cache are ready. Doesn't block onload — commands that fire before the
+    // preload finishes will fall through to `getGraph()`'s on-demand build.
+    this.app.workspace.onLayoutReady(() => {
+      void this.preloadGraph();
     });
   }
 
-  async loadSettings(): Promise<void> {
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+  /**
+   * Build the KnowledgeGraph and cache it on `this.graph`. Logs success
+   * (with node/edge counts) or failure; never throws — preload errors are
+   * surfaced lazily when a command first asks for the graph.
+   */
+  private async preloadGraph(): Promise<void> {
+    try {
+      this.graph = await KnowledgeGraph.build(new ObsidianVaultAdapter(this.app));
+      console.info(
+        `[Theorem Constellation] Preloaded graph: ${this.graph.nodes.size} nodes, ${this.graph.edges.length} edges`,
+      );
+    } catch (err) {
+      console.error('[Theorem Constellation] Preload failed', err);
+    }
   }
 
-  async saveSettings(): Promise<void> {
-    await this.saveData(this.settings);
+  /**
+   * Return the cached graph if present; otherwise build it on demand and
+   * cache the result for subsequent calls. Used by every command path.
+   */
+  private async getGraph(): Promise<KnowledgeGraph> {
+    if (this.graph) return this.graph;
+    this.graph = await KnowledgeGraph.build(new ObsidianVaultAdapter(this.app));
+    return this.graph;
   }
 
-  private readonly diagnoserConfig = (): DiagnoserConfig => ({
-    brokenLinks: this.settings.enableBrokenLinks,
-    duplicate: this.settings.enableDuplicate,
-    redundant: this.settings.enableRedundant,
-  });
-
-  private readonly adapter = (): ObsidianVaultAdapter =>
-    new ObsidianVaultAdapter(this.app);
-
-  private readonly fixService = (): GraphFixerService =>
-    new GraphFixerService(this.adapter());
-
-  private readonly buildGraph = async (): Promise<KnowledgeGraph> =>
-    KnowledgeGraph.build(this.adapter(), this.settings.maxDepth);
-
-  private readonly snapshot = async (): Promise<{ graph: KnowledgeGraph; issues: IssueReport }> => {
-    const graph = await this.buildGraph();
-    const issues = graph.diagnose(this.diagnoserConfig());
-    return { graph, issues };
-  };
-
-  private readonly scanAndShow = async (): Promise<void> => {
-    const notice = new Notice('Theorem Constellation: scanning…', 0);
-    try {
-      const { graph, issues } = await this.snapshot();
-      notice.hide();
-      new ResultsModal(this.app, issues, graph, {
-        fixDuplicates: () => this.runFixDuplicates({ graph, issues }),
-        fixRedundant: () => this.runFixRedundant({ graph, issues }),
-        fixBroken: () => this.runRepoint({ graph, issues }),
-      }).open();
-    } catch (err) {
-      notice.hide();
-      logPluginError('scanAndShow failed', err);
-      new Notice(`Theorem Constellation failed: ${(err as Error).message}`);
-    }
-  };
-
-  private readonly runFixDuplicates = async (
-    snap?: { graph: KnowledgeGraph; issues: IssueReport },
-  ): Promise<void> => {
-    try {
-      const { graph, issues } = snap ?? await this.snapshot();
-      const outcome = await this.fixService().fixDuplicates(issues.duplicates, graph);
-      this.announce(outcome, 'fixed');
-    } catch (err) {
-      logPluginError('runFixDuplicates failed', err);
-      new Notice(`Theorem Constellation failed to apply fix: ${(err as Error).message}`);
-    }
-  };
-
-  private readonly runFixRedundant = async (
-    snap?: { graph: KnowledgeGraph; issues: IssueReport },
-  ): Promise<void> => {
-    try {
-      const { graph, issues } = snap ?? await this.snapshot();
-      const outcome = await this.fixService().fixRedundant(issues.redundant, graph);
-      this.announce(outcome, 'fixed');
-    } catch (err) {
-      logPluginError('runFixRedundant failed', err);
-      new Notice(`Theorem Constellation failed to apply fix: ${(err as Error).message}`);
-    }
-  };
-
-  private readonly runRepoint = async (
-    snap?: { graph: KnowledgeGraph; issues: IssueReport },
-  ): Promise<void> => {
-    try {
-      const { graph, issues } = snap ?? await this.snapshot();
-      const outcome = await this.fixService().repointBrokenAnchors(issues.brokenAnchors, graph);
-      this.announce(outcome, 'repointed');
-    } catch (err) {
-      logPluginError('runRepoint failed', err);
-      new Notice(`Theorem Constellation failed to repoint anchors: ${(err as Error).message}`);
-    }
-  };
-
-  private readonly announce = (outcome: FixOutcome, verb: string): void => {
-    const { summary } = outcome;
-    new Notice(
-      `Theorem Constellation: ${verb} ${summary.linksRemoved} link(s) in ${summary.filesChanged} file(s).`,
-    );
-  };
-
-  private readonly activateGraphView = async (): Promise<void> => {
+  /** Reuse an existing graph leaf if one is open; otherwise create a new tab. */
+  private async activateGraphView(): Promise<void> {
     const { workspace } = this.app;
-    const leaves = workspace.getLeavesOfType(VIEW_TYPE_GRAPH);
-    const leaf = leaves.length > 0 ? leaves[0] : workspace.getLeaf('tab');
+    const existing = workspace.getLeavesOfType(VIEW_TYPE_GRAPH);
+    const leaf = existing[0] ?? workspace.getLeaf('tab');
     await leaf.setViewState({ type: VIEW_TYPE_GRAPH, active: true });
     workspace.revealLeaf(leaf);
-  };
+  }
+
+  /**
+   * Build the graph, run the redundancy check (whole vault if no `filePath`,
+   * otherwise scoped to that file), and surface the result count via a
+   * Notice. Per-redundancy details land in the dev console — the Notice
+   * just tells the user how many were found.
+   */
+  private async runRedundancyCheck(filePath?: string): Promise<void> {
+    const scope = filePath ? `"${filePath}"` : 'vault';
+    new Notice(`Theorem Constellation: scanning ${scope}…`);
+    try {
+      const graph = await this.getGraph();
+      const count = graph.findRedundancies(filePath).length;
+      new Notice(
+        `Theorem Constellation: ${count} redundant link${count === 1 ? '' : 's'} in ${scope}` +
+        (count > 0 ? ' — see console for details' : ''),
+      );
+    } catch (err) {
+      console.error('[Theorem Constellation] Redundancy check failed', err);
+      new Notice(`Theorem Constellation: ${(err as Error).message}`);
+    }
+  }
 }
